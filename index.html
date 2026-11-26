@@ -499,6 +499,64 @@
     padding:8px 0; border-bottom:1px solid var(--border); font-size:14px;
   }
   .detail-set-line:last-child{border-bottom:none;}
+
+  /* ---------- Workout name, notes, tools ---------- */
+  .appbar-title{font-weight:700; font-size:16px;}
+  .wk-meta{margin-bottom:14px;}
+  .wk-name{
+    width:100%; background:var(--surface); border:1px solid var(--border); color:var(--text);
+    border-radius:var(--radius); padding:12px 14px; font-size:16px; font-weight:600; margin-bottom:8px;
+  }
+  .wk-name:focus, .note-box textarea:focus, .body-form input:focus{outline:none; border-color:var(--accent);}
+  .note-box{margin:0 0 8px;}
+  .note-box summary{color:var(--muted); font-size:13px; cursor:pointer; padding:6px 2px;}
+  .note-box textarea{
+    width:100%; background:var(--surface2); border:1px solid var(--border); color:var(--text);
+    border-radius:10px; padding:10px 12px; font-size:14px; font-family:inherit; resize:vertical;
+  }
+  .block-note{margin:0 14px 8px;}
+  .detail-note{margin:0 14px 12px; color:var(--muted); font-size:13px; white-space:pre-wrap; line-height:1.5;}
+  .ex-tools{display:flex; align-items:center; gap:2px;}
+  .ex-tools .ex-remove{font-size:14px; min-width:28px; text-align:center;}
+
+  /* ---------- Set rows: type badge, RPE column, timed/cardio ---------- */
+  .sets-header.with-rpe, .set-row.with-rpe{grid-template-columns:28px 1fr 1fr 52px 34px 30px;}
+  .set-num.typed{border-radius:7px; font-size:12px; line-height:24px; background:var(--surface2); border:1px solid var(--border);}
+  .set-num.t-W{color:#f2c14e; border-color:rgba(242,193,78,0.5);}
+  .set-num.t-D{color:#7aa7ff; border-color:rgba(122,167,255,0.5);}
+  .set-num.t-F{color:var(--danger); border-color:rgba(255,92,92,0.5);}
+  .set-num{cursor:pointer;}
+  .set-na{color:var(--muted2); text-align:center;}
+
+  /* ---------- Charts ---------- */
+  .chart{background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); padding:12px 12px 8px; margin-bottom:6px;}
+  .chart svg{width:100%; height:auto; display:block;}
+  .chart polyline{fill:none; stroke:var(--accent); stroke-width:2; stroke-linejoin:round; stroke-linecap:round; vector-effect:non-scaling-stroke;}
+  .chart circle{fill:var(--accent);}
+  .chart-axis{display:flex; justify-content:space-between; gap:8px; color:var(--muted); font-size:11px; margin-top:6px;}
+  .chart-empty{color:var(--muted); font-size:13px; text-align:center; padding:18px 12px; border:1px dashed var(--border); border-radius:var(--radius);}
+
+  /* ---------- History: heatmap, settings ---------- */
+  .heatmap-card{background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); padding:12px 14px; margin-bottom:12px;}
+  .hm-grid{display:grid; grid-template-rows:repeat(7,14px); grid-template-columns:repeat(12,14px); grid-auto-flow:column; gap:4px; justify-content:space-between;}
+  .hm{display:block; width:14px; height:14px; border-radius:3px; background:var(--surface2);}
+  .hm.l1{background:rgba(255,106,61,0.45);}
+  .hm.l2{background:var(--accent);}
+  .hm.future{background:transparent;}
+  .hm-caption{color:var(--muted); font-size:12px; margin-top:10px;}
+  .setting-row{margin-bottom:12px;}
+  .setting-label{font-size:13.5px; margin-bottom:6px;}
+
+  /* ---------- Plate calculator, body form ---------- */
+  .plate-result{min-height:56px; margin:4px 0 14px;}
+  .plate-big{font-size:20px; font-weight:800; color:var(--accent); margin-bottom:4px;}
+  .muted{color:var(--muted); font-size:13px;}
+  .body-form{display:flex; gap:8px; align-items:center; margin-bottom:6px;}
+  .body-form input{
+    background:var(--surface2); border:1px solid var(--border); color:var(--text);
+    border-radius:10px; padding:10px 12px; font-size:15px; min-width:0;
+  }
+  .body-form input[type="text"]{flex:1;}
 </style>
 </head>
 <body>
@@ -623,8 +681,8 @@ const EXERCISES = [
   {n:"Diamond Push-Up", c:"Triceps", e:"Bodyweight"},
 
   // Core
-  {n:"Plank", c:"Core", e:"Bodyweight"},
-  {n:"Side Plank", c:"Core", e:"Bodyweight"},
+  {n:"Plank", c:"Core", e:"Bodyweight", k:"time"},
+  {n:"Side Plank", c:"Core", e:"Bodyweight", k:"time"},
   {n:"Hanging Leg Raise", c:"Core", e:"Bodyweight"},
   {n:"Cable Crunch", c:"Core", e:"Cable"},
   {n:"Ab Wheel Rollout", c:"Core", e:"Bodyweight"},
@@ -647,7 +705,7 @@ const EXERCISES = [
   // since ex_N ids are assigned by array index and any saved workout history
   // references those ids directly.
   {n:"Incline Smith Machine Bench Press", c:"Chest", e:"Smith Machine"},
-].map((x,i)=>({id:"ex_"+i, name:x.n, category:x.c, equipment:x.e}));
+].map((x,i)=>({id:"ex_"+i, name:x.n, category:x.c, equipment:x.e, ...(x.k ? {kind:x.k} : {})}));
 const BUILTIN_COUNT = EXERCISES.length;   // before deleted built-ins are filtered out below
 
 // Built-in exercises the user deleted. Ids stay stable (assigned by position above)
@@ -692,9 +750,38 @@ function loadActive(){
   try{ return JSON.parse(localStorage.getItem(LS_ACTIVE)) || null; }catch(e){ return null; }
 }
 function saveActive(w){
+  if(state.editId) return;   // an edit of a finished workout is held in memory until Save
   if(w) lsSet(LS_ACTIVE, JSON.stringify(w));
   else localStorage.removeItem(LS_ACTIVE);
 }
+
+/* ==================== SETTINGS + BODY METRICS ==================== */
+const LS_SETTINGS = "ironlog_settings_v1";
+const LS_BODY = "ironlog_body_v1";
+const DEFAULT_SETTINGS = {unit:"lb", restSecs:90, autoRest:false, rpe:false};
+function loadSettings(){
+  let s = {};
+  try{ s = JSON.parse(localStorage.getItem(LS_SETTINGS)) || {}; }catch(e){}
+  const secs = Number(s.restSecs);
+  return {
+    unit: s.unit==="kg" ? "kg" : "lb",
+    restSecs: secs>=5 && secs<=3600 ? secs : DEFAULT_SETTINGS.restSecs,
+    autoRest: s.autoRest===true,
+    rpe: s.rpe===true
+  };
+}
+function setSetting(key, val){
+  state.settings[key] = val;
+  lsSet(LS_SETTINGS, JSON.stringify(state.settings));
+  render();
+}
+function loadBody(){ try{ const b = JSON.parse(localStorage.getItem(LS_BODY)); return Array.isArray(b) ? b : []; }catch(e){ return []; } }
+function saveBody(){ lsSet(LS_BODY, JSON.stringify(state.body)); }
+
+// Unit labels follow the setting only; stored numbers are never converted.
+const wUnit = () => state.settings.unit;
+const dUnit = () => state.settings.unit==="kg" ? "km" : "mi";
+const lenUnit = () => state.settings.unit==="kg" ? "cm" : "in";
 
 function uid(){ return Date.now().toString(36) + Math.random().toString(36).slice(2,8); }
 
@@ -704,8 +791,8 @@ function loadCustomExercises(){ try{ return JSON.parse(localStorage.getItem(LS_C
 function saveCustomExercises(){ lsSet(LS_CUSTOM_EX, JSON.stringify(EXERCISES.filter(e=>e.custom))); }
 EXERCISES.push(...loadCustomExercises());
 
-function addCustomExercise(name, category, equipment){
-  const ex = {id:"custom_"+uid(), name, category, equipment, custom:true};
+function addCustomExercise(name, category, equipment, kind){
+  const ex = {id:"custom_"+uid(), name, category, equipment, custom:true, ...(kind && kind!=="strength" ? {kind} : {})};
   EXERCISES.push(ex);
   saveCustomExercises();
   return ex;
@@ -781,11 +868,22 @@ const state = {
     search:"",
     category:"All",
     supersetMode:false,
+    swapBlock:null,          // block id when the picker is replacing that block's exercise
     pendingSelection:[]      // exercise ids selected while in superset mode
-  }
+  },
+  settings: loadSettings(),
+  body: loadBody(),
+  bodyMetric: "Weight",
+  editId: null,           // id of a finished workout being edited (held in state.active meanwhile)
+  plateCalc: null,        // {weight} while the plate calculator is open
+  exChartMetric: "e1rm",
+  historySearch: "",
+  restDuration: 90        // seconds the running rest timer counts down from
 };
 
 function findExercise(id){ return EXERCISES.find(e=>e.id===id); }
+// "strength" (weight x reps) unless the exercise is marked "time" (seconds) or "cardio" (distance + minutes).
+function kindOf(id){ const e = findExercise(id); return (e && e.kind) || "strength"; }
 
 // Shared by the picker, the template editor and the Exercises tab.
 function filterExercises(category, search){
@@ -816,6 +914,7 @@ function getExerciseHistory(exerciseId){
     if(blocksWithEx.length===0) return;
     const sets = [];
     blocksWithEx.forEach(b=> b.sets.forEach(s=>{
+      if(s.type==="W") return;   // warm-ups never count toward previous/best
       const wt = parseFloat(s.weight), rp = parseFloat(s.reps);
       if(!isNaN(wt) && !isNaN(rp)){
         sets.push({weight:wt, reps:rp});
@@ -843,13 +942,55 @@ const fmtHistoryDate = (()=>{
   return iso => f.format(new Date(iso));
 })();
 
-const isLoggedSet =s => s.weight!=="" && s.reps!=="";
+const isLoggedSet = s => s.weight!=="" && s.reps!=="";
+// Sets that feed records/PRs: not warm-ups, and not cardio (its "weight" slot holds a distance).
+const statSet = (kind, s) => s.type!=="W" && kind!=="cardio";
+const epley = (w, r) => r<=1 ? w : w*(1+r/30);   // estimated 1-rep max
+
+// Total weight x reps over working strength sets.
+function workoutVolume(w){
+  let v = 0;
+  w.blocks.forEach(b=>{
+    if(kindOf(b.exerciseId)!=="strength") return;
+    b.sets.forEach(s=>{
+      const wt = parseFloat(s.weight), rp = parseFloat(s.reps);
+      if(s.type!=="W" && !isNaN(wt) && !isNaN(rp)) v += wt*rp;
+    });
+  });
+  return v;
+}
+const fmtVolume = v => Math.round(v).toLocaleString() + " " + wUnit();
+
+// Consecutive blocks sharing a supersetId form one group; everything else is a group of one.
+function groupBlocks(blocks){
+  const groups = [];
+  blocks.forEach(b=>{
+    const last = groups[groups.length-1];
+    if(b.supersetId && last && last.supersetId===b.supersetId) last.blocks.push(b);
+    else groups.push({supersetId:b.supersetId, blocks:[b]});
+  });
+  return groups;
+}
+
+// One-line text for a logged set, by exercise kind.
+function fmtSet(kind, s){
+  const rpe = s.rpe!=null && s.rpe!=="" ? " @" + s.rpe : "";
+  if(kind==="time") return (s.reps||"-") + " s" + rpe;
+  if(kind==="cardio") return (s.weight||"-") + " " + dUnit() + " · " + (s.reps||"-") + " min" + rpe;
+  return (s.weight||"-") + " " + wUnit() + " × " + (s.reps||"-") + rpe;
+}
 const countLoggedSets = w => w.blocks.reduce((n,b)=>n+b.sets.filter(isLoggedSet).length, 0);
 const workoutMinutes = w => w.startedAt ? Math.max(1, Math.round((new Date(w.finishedAt)-new Date(w.startedAt))/60000)) : null;
 
 function buildHistoryBox(exerciseId){
   const hist = getExerciseHistory(exerciseId);
   if(!hist.previous) return `<div class="ex-history empty">No history yet for this exercise</div>`;
+  const kind = kindOf(exerciseId);
+  if(kind!=="strength"){
+    const prev = hist.previous.map(s=> kind==="time" ? fmtNum(s.reps)+"s" : fmtNum(s.weight)+" "+dUnit()+"/"+fmtNum(s.reps)+"min").join(", ");
+    const best = kind==="time" ? `<div class="row"><span class="label">Best time</span><span class="val best">${fmtNum(hist.bestReps.reps)} s <span class="pr-date">(${fmtShortDate(hist.bestReps.date)})</span></span></div>` : "";
+    return `<div class="ex-history"><div class="row"><span class="label">Previous</span><span class="val">${prev}</span></div>${best}</div>`;
+  }
   const prevStr = hist.previous.map(s=>`${fmtNum(s.weight)}&times;${fmtNum(s.reps)}`).join(", ");
   return `
     <div class="ex-history">
@@ -888,7 +1029,9 @@ function hasAnyProgressivePR(workouts){
   const bestSoFar = {};
   for(const w of sorted){
     for(const b of w.blocks){
+      const kind = kindOf(b.exerciseId);
       for(const s of b.sets){
+        if(!statSet(kind, s)) continue;
         const wt = parseFloat(s.weight);
         if(isNaN(wt)) continue;
         const prev = bestSoFar[b.exerciseId];
@@ -928,7 +1071,7 @@ function maxBenchPressWeight(workouts){
     if(!ex || !BENCH_PRESS_NAMES.has(ex.name)) return;
     b.sets.forEach(s=>{
       const wt = parseFloat(s.weight);
-      if(!isNaN(wt)) max = Math.max(max, wt);
+      if(s.type!=="W" && !isNaN(wt)) max = Math.max(max, wt);
     });
   }));
   return max;
@@ -971,9 +1114,10 @@ function computeWorkoutPRs(workout, priorWorkouts){
   const priorBest = {}; // exerciseId -> {weight, reps}
   priorWorkouts.forEach(w=>{
     w.blocks.forEach(b=>{
+      const kind = kindOf(b.exerciseId);
       b.sets.forEach(s=>{
         const wt = parseFloat(s.weight), rp = parseFloat(s.reps);
-        if(isNaN(wt) || isNaN(rp)) return;
+        if(!statSet(kind, s) || isNaN(wt) || isNaN(rp)) return;
         const cur = priorBest[b.exerciseId] || {weight:-Infinity, reps:-Infinity};
         priorBest[b.exerciseId] = {weight:Math.max(cur.weight,wt), reps:Math.max(cur.reps,rp)};
       });
@@ -982,9 +1126,10 @@ function computeWorkoutPRs(workout, priorWorkouts){
 
   const thisBest = {}; // exerciseId -> {weight, weightSetReps, reps, repsSetWeight}
   workout.blocks.forEach(b=>{
+    const kind = kindOf(b.exerciseId);
     b.sets.forEach(s=>{
       const wt = parseFloat(s.weight), rp = parseFloat(s.reps);
-      if(isNaN(wt) || isNaN(rp)) return;
+      if(!statSet(kind, s) || isNaN(wt) || isNaN(rp)) return;
       const cur = thisBest[b.exerciseId] || {weight:-Infinity, weightSetReps:null, reps:-Infinity, repsSetWeight:null};
       if(wt > cur.weight){ cur.weight = wt; cur.weightSetReps = rp; }
       if(rp > cur.reps){ cur.reps = rp; cur.repsSetWeight = wt; }
@@ -996,7 +1141,8 @@ function computeWorkoutPRs(workout, priorWorkouts){
   Object.keys(thisBest).forEach(exId=>{
     const prior = priorBest[exId] || {weight:-Infinity, reps:-Infinity};
     const cur = thisBest[exId];
-    if(cur.weight > prior.weight){
+    // Timed exercises have no weight (it is pinned to 0), so only their best time can be a record.
+    if(cur.weight > prior.weight && kindOf(exId)!=="time"){
       prs.push({exerciseId:exId, type:"weight", weight:cur.weight, reps:cur.weightSetReps});
     }
     if(cur.reps > prior.reps){
@@ -1013,11 +1159,13 @@ function computeAchievementStats(workouts){
     let workoutReps=0, workoutSets=0;
     w.blocks.forEach(b=>{
       uniqueExercises.add(b.exerciseId);
+      const kind = kindOf(b.exerciseId);
       b.sets.forEach(s=>{
         const wt = parseFloat(s.weight), rp = parseFloat(s.reps);
+        if(isLoggedSet(s)) workoutSets++;
+        if(!statSet(kind, s)) return;
         if(!isNaN(wt)) maxWeight = Math.max(maxWeight, wt);
         if(!isNaN(rp)){ maxSetReps = Math.max(maxSetReps, rp); workoutReps += rp; }
-        if(isLoggedSet(s)) workoutSets++;
       });
     });
     bestTotalReps = Math.max(bestTotalReps, workoutReps);
@@ -1105,6 +1253,124 @@ const ACHIEVEMENTS = [
   {id:"jack-of-all-trades", name:"Jack of All Trades", desc:"Perform at least one exercise from every muscle group category", icon:"\u{1F0CF}", cat:"Body Parts", check:s=>s.hasAllCategories},
 ];
 
+/* ==================== PROGRESS CHARTS ==================== */
+// One entry per finished workout (oldest first) holding that exercise's working sets as {w, r}.
+function exerciseSessions(exId){
+  return state.workouts.slice().sort((a,b)=> new Date(a.finishedAt) - new Date(b.finishedAt)).map(w=>{
+    const sets = [];
+    w.blocks.forEach(b=>{
+      if(b.exerciseId!==exId) return;
+      b.sets.forEach(s=>{
+        const wt = parseFloat(s.weight), rp = parseFloat(s.reps);
+        if(s.type!=="W" && !isNaN(wt) && !isNaN(rp)) sets.push({w:wt, r:rp});
+      });
+    });
+    return sets.length ? {t:new Date(w.finishedAt).getTime(), sets} : null;
+  }).filter(Boolean);
+}
+
+const sumBy = (sets, f) => sets.reduce((n,x)=>n+f(x), 0);
+const SERIES = {
+  e1rm: {label:"Est. 1RM",    unit:()=>wUnit(), f:s=>Math.max(...s.map(x=>epley(x.w, x.r)))},
+  maxw: {label:"Max weight",  unit:()=>wUnit(), f:s=>Math.max(...s.map(x=>x.w))},
+  vol:  {label:"Volume",      unit:()=>wUnit(), f:s=>sumBy(s, x=>x.w*x.r)},
+  secs: {label:"Best time",   unit:()=>"s",     f:s=>Math.max(...s.map(x=>x.r))},
+  dist: {label:"Distance",    unit:()=>dUnit(), f:s=>sumBy(s, x=>x.w)},
+  mins: {label:"Minutes",     unit:()=>"min",   f:s=>sumBy(s, x=>x.r)}
+};
+const SERIES_BY_KIND = {strength:["e1rm","maxw","vol"], time:["secs"], cardio:["dist","mins"]};
+
+// Inline-SVG line chart. points: [{t: ms, y: number}] oldest first.
+function buildChart(points, unit){
+  if(points.length < 2) return `<div class="chart-empty">Log this at least twice to see a trend.</div>`;
+  const W = 300, H = 110, P = 8;
+  const xs = points.map(p=>p.t), ys = points.map(p=>p.y);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const sx = t => P + (x1===x0 ? 0.5 : (t-x0)/(x1-x0)) * (W-2*P);
+  const sy = y => H-P - (y1===y0 ? 0.5 : (y-y0)/(y1-y0)) * (H-2*P);
+  const line = points.map(p=>sx(p.t).toFixed(1)+","+sy(p.y).toFixed(1)).join(" ");
+  const dots = points.length<=60 ? points.map(p=>`<circle cx="${sx(p.t).toFixed(1)}" cy="${sy(p.y).toFixed(1)}" r="2.5"/>`).join("") : "";
+  const last = points[points.length-1];
+  return `
+    <div class="chart">
+      <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Trend from ${fmtNum(Math.round(ys[0]*10)/10)} to ${fmtNum(Math.round(last.y*10)/10)} ${escAttr(unit)}">
+        <polyline points="${line}"/>${dots}
+      </svg>
+      <div class="chart-axis"><span>${fmtShortDate(x0)}</span><span>Low ${fmtNum(Math.round(y0*10)/10)} &middot; High ${fmtNum(Math.round(y1*10)/10)} ${escHtml(unit)}</span><span>${fmtShortDate(x1)}</span></div>
+    </div>`;
+}
+
+// Chart block for the exercise detail screen (metric chips + chart).
+function buildExerciseChart(ex){
+  const keys = SERIES_BY_KIND[kindOf(ex.id)];
+  const key = keys.includes(state.exChartMetric) ? state.exChartMetric : keys[0];
+  const pts = exerciseSessions(ex.id).map(s=>({t:s.t, y:SERIES[key].f(s.sets)}));
+  const chips = keys.length>1
+    ? `<div class="chip-row" style="margin-bottom:10px;">${keys.map(k=>`<div class="chip ${k===key?'active':''}" data-action="ex-chart-metric" data-key="${k}">${SERIES[k].label}</div>`).join("")}</div>`
+    : "";
+  return `
+    <div class="section-title">Progress &middot; ${SERIES[key].label}</div>
+    ${chips}${buildChart(pts, SERIES[key].unit())}`;
+}
+/* ==================== BODY METRICS ==================== */
+const BODY_METRICS = ["Weight","Body fat","Waist","Chest","Arms","Thighs","Hips"];
+const bodyUnit = m => m==="Weight" ? wUnit() : m==="Body fat" ? "%" : lenUnit();
+const todayKey = () => new Date().toLocaleDateString("en-CA");   // YYYY-MM-DD in local time
+
+function renderBody(){
+  const m = state.bodyMetric;
+  const entries = state.body.filter(e=>e.metric===m).sort((a,b)=> a.date<b.date ? -1 : a.date>b.date ? 1 : 0);
+  const pts = entries.map(e=>({t:new Date(e.date+"T12:00:00").getTime(), y:e.value}));
+  const chips = BODY_METRICS.map(x=>`<div class="chip ${x===m?'active':''}" data-action="body-metric" data-key="${x}">${x}</div>`).join("");
+  const rows = entries.slice().reverse().slice(0,30).map(e=>`
+    <div class="workout-card" style="cursor:default;">
+      <div>
+        <div class="wc-date">${fmtNum(e.value)} ${escHtml(bodyUnit(m))}</div>
+        <div class="wc-meta">${escHtml(new Date(e.date+"T12:00:00").toLocaleDateString(undefined,{weekday:"short", month:"short", day:"numeric", year:"numeric"}))}</div>
+      </div>
+      <div class="wc-del" data-action="delete-body" data-id="${escAttr(e.id)}" aria-label="Delete entry">&times;</div>
+    </div>`).join("") || `<div class="empty-state">No ${escHtml(m.toLowerCase())} entries yet.</div>`;
+
+  return `
+    <div class="appbar">
+      <div class="icon-btn" data-action="back-history">&larr;</div>
+      <h1>Body</h1>
+      <div style="width:38px;"></div>
+    </div>
+    <div class="screen">
+      <div class="chip-row" style="margin-bottom:14px;">${chips}</div>
+      ${buildChart(pts, bodyUnit(m))}
+      <div class="section-title">Log ${escHtml(m.toLowerCase())}</div>
+      <div class="body-form">
+        <input id="body-value" type="text" inputmode="decimal" placeholder="${escAttr(bodyUnit(m))}" autocomplete="off" />
+        <input id="body-date" type="date" value="${todayKey()}" max="${todayKey()}" />
+        <button class="btn btn-primary btn-sm" data-action="add-body">Add</button>
+      </div>
+      <div class="section-title">History</div>
+      ${rows}
+    </div>
+    <div class="bottom-fixed">
+      ${renderBottomNav("history")}
+    </div>
+  `;
+}
+
+function addBodyEntry(){
+  const v = parseFloat(document.getElementById("body-value").value);
+  const date = document.getElementById("body-date").value;
+  if(!isFinite(v) || v<=0){ showToast("Enter a number"); return; }
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)){ showToast("Pick a date"); return; }
+  state.body.push({id:uid(), date, metric:state.bodyMetric, value:v});
+  saveBody();
+  render();
+  showToast(state.bodyMetric + " logged");
+}
+
+function deleteBodyEntry(id){
+  state.body = state.body.filter(e=>e.id!==id);
+  saveBody();
+  render();
+}
 /* ==================== TOAST ==================== */
 let toastTimer=null;
 function showToast(msg){
@@ -1129,6 +1395,7 @@ function render(){
   else if(state.route==="summary") app.innerHTML = renderWorkoutSummary();
   else if(state.route==="workout") app.innerHTML = renderWorkout();
   else if(state.route==="detail") app.innerHTML = renderDetail();
+  else if(state.route==="body") app.innerHTML = renderBody();
 
   if(state.picker.open){
     app.insertAdjacentHTML("beforeend", renderPicker());
@@ -1141,6 +1408,9 @@ function render(){
   }
   if(state.newTemplate){
     app.insertAdjacentHTML("beforeend", renderNewTemplateModal());
+  }
+  if(state.plateCalc){
+    app.insertAdjacentHTML("beforeend", renderPlateModal());
   }
   bindEvents();
   if(routeChanged) window.scrollTo(0,0);
@@ -1222,22 +1492,93 @@ function renderStart(){
 }
 
 /* ==================== HISTORY TAB ==================== */
-function renderHistoryTab(){
-  const finished = state.workouts.slice().sort((a,b)=> new Date(b.finishedAt) - new Date(a.finishedAt));
+function historyHaystack(w){
+  const parts = [w.name, w.note, fmtHistoryDate(w.finishedAt)];
+  w.blocks.forEach(b=>{ const ex = findExercise(b.exerciseId); parts.push(ex && ex.name, b.note); });
+  return parts.filter(Boolean).join(" ").toLowerCase();
+}
 
-  const list = finished.length ? finished.map(w=>{
+function buildHistoryRows(){
+  if(!state.workouts.length) return `<div class="empty-state">No workouts logged yet.<br/>Start your first workout to begin tracking progress.</div>`;
+  const q = state.historySearch.trim().toLowerCase();
+  let finished = state.workouts.slice().sort((a,b)=> new Date(b.finishedAt) - new Date(a.finishedAt));
+  if(q) finished = finished.filter(w=>historyHaystack(w).includes(q));
+  if(!finished.length) return `<div class="empty-state">No workouts match your search.</div>`;
+
+  return finished.map(w=>{
     const dateStr = fmtHistoryDate(w.finishedAt);
     const setCount = countLoggedSets(w);
     const durMin = workoutMinutes(w);
+    const vol = workoutVolume(w);
+    const meta = `${w.blocks.length} exercise${w.blocks.length===1?"":"s"} &middot; ${setCount} set${setCount===1?"":"s"}${durMin?` &middot; ${durMin} min`:""}${vol>0?` &middot; ${fmtVolume(vol)}`:""}`;
     return `
       <div class="workout-card" data-action="view-detail" data-id="${escAttr(w.id)}">
         <div>
-          <div class="wc-date">${dateStr}</div>
-          <div class="wc-meta">${w.blocks.length} exercise${w.blocks.length===1?"":"s"} &middot; ${setCount} set${setCount===1?"":"s"}${durMin?` &middot; ${durMin} min`:""}</div>
+          <div class="wc-date">${w.name ? escHtml(w.name) : dateStr}</div>
+          <div class="wc-meta">${w.name ? dateStr + " &middot; " : ""}${meta}</div>
         </div>
         <div class="wc-del" data-action="delete-workout" data-id="${escAttr(w.id)}">&times;</div>
       </div>`;
-  }).join("") : `<div class="empty-state">No workouts logged yet.<br/>Start your first workout to begin tracking progress.</div>`;
+  }).join("");
+}
+
+// Last 12 weeks as a grid (one column per week, Sunday at the top); darker = more workouts that day.
+function buildHeatmap(){
+  if(!state.workouts.length) return "";
+  const key = d => d.getFullYear()+"-"+d.getMonth()+"-"+d.getDate();
+  const counts = {};
+  state.workouts.forEach(w=>{ const k = key(new Date(w.finishedAt)); counts[k] = (counts[k]||0)+1; });
+  const today = new Date(); today.setHours(0,0,0,0);
+  const start = new Date(today); start.setDate(today.getDate() - today.getDay() - 7*11);
+  let cells = "", total = 0;
+  for(let i=0; i<84; i++){
+    const d = new Date(start); d.setDate(start.getDate()+i);
+    if(d>today){ cells += `<i class="hm future"></i>`; continue; }
+    const n = counts[key(d)] || 0;
+    total += n;
+    cells += `<i class="hm ${n>1?"l2":n?"l1":""}" title="${escAttr(d.toLocaleDateString())}${n?": "+n+" workout"+(n>1?"s":""):""}"></i>`;
+  }
+  return `
+    <div class="heatmap-card">
+      <div class="hm-grid" role="img" aria-label="${total} workouts in the last 12 weeks">${cells}</div>
+      <div class="hm-caption">Last 12 weeks &middot; ${total} workout${total===1?"":"s"}</div>
+    </div>`;
+}
+
+function settingChips(key, options){
+  return options.map(([label, val])=>
+    `<div class="chip ${state.settings[key]===val?"active":""}" data-action="set-setting" data-key="${key}" data-val="${escAttr(JSON.stringify(val))}">${label}</div>`
+  ).join("");
+}
+// The value comes from the DOM, so it is re-validated here rather than trusted.
+function applySettingChip(el){
+  const key = el.dataset.key;
+  let val;
+  try{ val = JSON.parse(el.dataset.val); }catch(e){ return; }
+  const ok = key==="unit" ? (val==="lb" || val==="kg")
+    : key==="restSecs" ? (typeof val==="number" && val>=5 && val<=3600)
+    : (key==="autoRest" || key==="rpe") ? typeof val==="boolean" : false;
+  if(ok) setSetting(key, val);
+}
+
+function renderSettings(){
+  return `
+    <div class="section-title">Settings</div>
+    <div class="setting-row"><div class="setting-label">Units</div><div class="chip-row">${settingChips("unit", [["lb","lb"],["kg","kg"]])}</div></div>
+    <div class="backup-hint">Changes labels only. Saved numbers are not converted.</div>
+    <div class="setting-row"><div class="setting-label">Rest timer</div><div class="chip-row">${settingChips("restSecs", [["45s",45],["60s",60],["90s",90],["2m",120],["3m",180],["5m",300]])}</div></div>
+    <div class="setting-row"><div class="setting-label">Start rest timer when a set is checked</div><div class="chip-row">${settingChips("autoRest", [["Off",false],["On",true]])}</div></div>
+    <div class="setting-row"><div class="setting-label">Track RPE</div><div class="chip-row">${settingChips("rpe", [["Off",false],["On",true]])}</div></div>`;
+}
+
+function renderHistoryTab(){
+  const search = state.workouts.length ? `
+      <div class="search-row">
+        <div class="search-box">
+          <span class="sicon">&#9906;</span>
+          <input id="history-search" type="text" placeholder="Search workouts, exercises, notes..." value="${escAttr(state.historySearch)}" data-action="history-search-input" autocomplete="off" />
+        </div>
+      </div>` : "";
 
   return `
     <div class="appbar">
@@ -1247,13 +1588,24 @@ function renderHistoryTab(){
       </div>
     </div>
     <div class="screen">
-      ${list}
+      ${buildHeatmap()}
+      ${search}
+      <div id="history-list">${buildHistoryRows()}</div>
+      <div class="workout-card" data-action="open-body" style="margin-top:18px;">
+        <div>
+          <div class="wc-date">Body metrics</div>
+          <div class="wc-meta">Weight, measurements and trends</div>
+        </div>
+        <div>&rsaquo;</div>
+      </div>
       <div class="section-title">Backup</div>
-      <div class="backup-hint">Save your data to a file, or restore it on this or another device.</div>
+      <div class="backup-hint">Save your data to a file, or restore it on this or another device. CSV opens in a spreadsheet.</div>
       <div class="backup-btns">
         <button class="btn btn-secondary btn-sm" data-action="export-data">Export</button>
+        <button class="btn btn-secondary btn-sm" data-action="export-csv">Export CSV</button>
         <button class="btn btn-secondary btn-sm" data-action="import-data">Import</button>
       </div>
+      ${renderSettings()}
     </div>
     <div class="bottom-fixed">
       ${renderBottomNav("history")}
@@ -1377,6 +1729,14 @@ function renderNewExerciseModal(){
             ${equipOptions}
           </select>
         </div>
+        <div class="form-field">
+          <label>Type</label>
+          <select id="newex-kind">
+            <option value="strength" selected>Strength (weight &times; reps)</option>
+            <option value="time">Timed (seconds)</option>
+            <option value="cardio">Cardio (distance + minutes)</option>
+          </select>
+        </div>
         <div class="confirm-actions">
           <button class="btn btn-secondary" data-action="close-new-exercise">Cancel</button>
           <button class="btn btn-primary" data-action="save-new-exercise">Add Exercise</button>
@@ -1399,6 +1759,7 @@ function renderExerciseDetail(){
       <div style="font-size:20px; font-weight:700; margin-bottom:4px;">${escHtml(ex.name)}</div>
       <div style="color:var(--muted); font-size:13px; margin-bottom:16px;">${escHtml(ex.category)} &middot; ${escHtml(ex.equipment)}</div>
       ${buildHistoryBox(ex.id)}
+      ${buildExerciseChart(ex)}
     </div>
   `;
 }
@@ -1461,29 +1822,26 @@ const TROPHY_SVG = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" 
 
 function renderRestTimerBtn(){
   const running = state.restTimerStart != null;
-  const label = running ? fmtClock((Date.now()-state.restTimerStart)/1000) : "";
+  const label = fmtClock(running ? Math.ceil(restRemaining()) : state.settings.restSecs);
   return `
     <div class="rest-timer-btn ${running?'running':''}" id="rest-timer-btn" data-action="toggle-rest-timer" title="Rest timer">
       ${STOPWATCH_SVG}<span id="rest-timer-label">${label}</span>
     </div>`;
 }
 
+// Column headers/placeholders per exercise kind. "weight" is the first slot, "reps" the second.
+function setColumns(kind){
+  if(kind==="time") return {w:null, r:"Secs", wPh:"", rPh:"sec"};
+  if(kind==="cardio") return {w:"Dist ("+dUnit()+")", r:"Mins", wPh:dUnit(), rPh:"min"};
+  return {w:"Weight ("+wUnit()+")", r:"Reps", wPh:wUnit(), rPh:"reps"};
+}
+
 function renderWorkout(){
   const w = state.active;
   if(!w) { state.route="start"; return renderStart(); }
+  const editing = !!state.editId;
 
-  // group blocks: consecutive blocks sharing supersetId are rendered together
-  const groups = [];
-  w.blocks.forEach(b=>{
-    const last = groups[groups.length-1];
-    if(b.supersetId && last && last.supersetId===b.supersetId){
-      last.blocks.push(b);
-    } else {
-      groups.push({supersetId:b.supersetId, blocks:[b]});
-    }
-  });
-
-  const blocksHtml = groups.map(g=>{
+  const blocksHtml = groupBlocks(w.blocks).map(g=>{
     const inner = g.blocks.map(b=>renderBlock(b)).join("");
     if(g.supersetId){
       return `<div class="superset-wrap"><div class="superset-label">&#9889; Superset</div>${inner}</div>`;
@@ -1493,7 +1851,12 @@ function renderWorkout(){
 
   const empty = w.blocks.length===0 ? `<div class="empty-state">No exercises added yet.<br/>Tap "Add Exercise" to get started.</div>` : "";
 
-  return `
+  const appbar = editing ? `
+    <div class="appbar">
+      <div class="icon-btn danger" data-action="discard-workout" title="Discard changes">&times;</div>
+      <div class="appbar-title">Editing workout</div>
+      <div style="width:38px;"></div>
+    </div>` : `
     <div class="appbar">
       <div class="icon-btn danger" data-action="discard-workout" title="Discard workout">&times;</div>
       <div style="display:flex; align-items:center; gap:16px;">
@@ -1501,72 +1864,100 @@ function renderWorkout(){
         ${renderRestTimerBtn()}
         <div class="timer-pill" id="workout-timer">0:00</div>
       </div>
-    </div>
+    </div>`;
+
+  return `
+    ${appbar}
     <div class="screen">
+      <div class="wk-meta">
+        <input class="wk-name" type="text" maxlength="60" placeholder="Workout name (optional)" autocomplete="off"
+          value="${escAttr(w.name||"")}" data-action="field-input" data-field="wname" />
+        <details class="note-box" ${w.note?"open":""}>
+          <summary>Workout note</summary>
+          <textarea rows="2" maxlength="1000" placeholder="How did it go?" data-action="field-input" data-field="wnote">${escHtml(w.note||"")}</textarea>
+        </details>
+        <button class="btn btn-ghost btn-sm" data-action="open-plates">Plate calculator</button>
+      </div>
       ${empty}
       ${blocksHtml}
       <button class="btn btn-secondary add-exercise-fab" data-action="open-picker">+ Add Exercise</button>
     </div>
     <div class="footer-bar">
-      <button class="btn btn-primary" data-action="finish-workout">Finish Workout</button>
+      <button class="btn btn-primary" data-action="finish-workout">${editing ? "Save Changes" : "Finish Workout"}</button>
     </div>
   `;
 }
 
+// Cycles Normal -> Warm-up -> Drop set -> Failure -> Normal via the set-number badge.
+const SET_TYPE_LABEL = {W:"Warm-up", D:"Drop set", F:"Failure"};
+
 function renderBlock(b){
   const ex = findExercise(b.exerciseId);
+  const kind = kindOf(b.exerciseId);
+  const cols = setColumns(kind);
+  const rpe = state.settings.rpe;
   const histHtml = buildHistoryBox(b.exerciseId);
+  const bid = escAttr(b.id);
 
-  const setsHtml = b.sets.map((s,i)=>`
-    <div class="set-row">
-      <div class="set-num">${i+1}</div>
-      <input type="text" inputmode="decimal" placeholder="weight" value="${escAttr(s.weight)}"
-        data-action="set-weight" data-block="${escAttr(b.id)}" data-set="${escAttr(s.id)}" />
-      <input type="text" inputmode="numeric" placeholder="reps" value="${escAttr(s.reps)}"
-        data-action="set-reps" data-block="${escAttr(b.id)}" data-set="${escAttr(s.id)}" />
-      <div class="set-check ${s.done?'done':''}" data-action="toggle-done" data-block="${escAttr(b.id)}" data-set="${escAttr(s.id)}">&#10003;</div>
-      <div class="set-del" data-action="delete-set" data-block="${escAttr(b.id)}" data-set="${escAttr(s.id)}">&times;</div>
-    </div>
-  `).join("");
+  const setsHtml = b.sets.map((s,i)=>{
+    const sid = escAttr(s.id);
+    const t = SET_TYPE_LABEL[s.type] ? s.type : "";
+    return `
+    <div class="set-row ${rpe?'with-rpe':''}">
+      <div class="set-num ${t?'typed t-'+t:''}" data-action="cycle-set-type" data-block="${bid}" data-set="${sid}" aria-label="Set ${i+1}${t?', '+SET_TYPE_LABEL[t]:''}. Tap to change type" title="Tap to change set type">${t || i+1}</div>
+      ${cols.w===null ? `<div class="set-na">&ndash;</div>` : `<input type="text" inputmode="decimal" placeholder="${escAttr(cols.wPh)}" value="${escAttr(s.weight)}"
+        data-action="set-weight" data-field="weight" data-block="${bid}" data-set="${sid}" />`}
+      <input type="text" inputmode="numeric" placeholder="${escAttr(cols.rPh)}" value="${escAttr(s.reps)}"
+        data-action="set-reps" data-field="reps" data-block="${bid}" data-set="${sid}" />
+      ${rpe ? `<input type="text" inputmode="decimal" placeholder="RPE" value="${escAttr(s.rpe||"")}" maxlength="4"
+        data-action="field-input" data-field="rpe" data-block="${bid}" data-set="${sid}" />` : ""}
+      <div class="set-check ${s.done?'done':''}" data-action="toggle-done" data-block="${bid}" data-set="${sid}">&#10003;</div>
+      <div class="set-del" data-action="delete-set" data-block="${bid}" data-set="${sid}">&times;</div>
+    </div>`;
+  }).join("");
 
   return `
-    <div class="block" id="block-${escAttr(b.id)}">
+    <div class="block" id="block-${bid}">
       <div class="ex-head">
         <div>
           <div class="ex-name">${escHtml(ex.name)}</div>
           <div class="ex-tag">${escHtml(ex.category)} &middot; ${escHtml(ex.equipment)}</div>
         </div>
-        <div class="ex-remove" data-action="remove-block" data-block="${escAttr(b.id)}">&times;</div>
+        <div class="ex-tools">
+          <div class="ex-remove" data-action="move-block" data-block="${bid}" data-dir="-1" aria-label="Move up" title="Move up">&#9650;</div>
+          <div class="ex-remove" data-action="move-block" data-block="${bid}" data-dir="1" aria-label="Move down" title="Move down">&#9660;</div>
+          <div class="ex-remove" data-action="swap-block" data-block="${bid}" aria-label="Swap exercise" title="Swap exercise">&#8644;</div>
+          <div class="ex-remove" data-action="remove-block" data-block="${bid}">&times;</div>
+        </div>
       </div>
       ${histHtml}
       <div class="sets-table">
-        <div class="sets-header"><div></div><div>Weight</div><div>Reps</div><div></div><div></div></div>
+        <div class="sets-header ${rpe?'with-rpe':''}"><div></div><div>${cols.w===null ? "" : cols.w}</div><div>${cols.r}</div>${rpe ? "<div>RPE</div>" : ""}<div></div><div></div></div>
         ${setsHtml}
       </div>
-      <button class="btn btn-ghost btn-sm add-set-btn" data-action="add-set" data-block="${escAttr(b.id)}">+ Add Set</button>
+      <details class="note-box block-note" ${b.note?"open":""}>
+        <summary>Note</summary>
+        <textarea rows="2" maxlength="1000" placeholder="Cues, seat settings, how it felt..." data-action="field-input" data-field="bnote" data-block="${bid}">${escHtml(b.note||"")}</textarea>
+      </details>
+      <button class="btn btn-ghost btn-sm add-set-btn" data-action="add-set" data-block="${bid}">+ Add Set</button>
     </div>
   `;
 }
 
 /* ==================== HISTORY DETAIL ==================== */
 function buildWorkoutContent(w){
-  const groups = [];
-  w.blocks.forEach(b=>{
-    const last = groups[groups.length-1];
-    if(b.supersetId && last && last.supersetId===b.supersetId) last.blocks.push(b);
-    else groups.push({supersetId:b.supersetId, blocks:[b]});
-  });
-
-  return groups.map(g=>{
+  return groupBlocks(w.blocks).map(g=>{
     const inner = g.blocks.map(b=>{
       const ex = findExercise(b.exerciseId);
+      const kind = kindOf(b.exerciseId);
       const lines = b.sets.filter(s=>s.weight!==""||s.reps!=="").map((s,i)=>`
-        <div class="detail-set-line"><span>Set ${i+1}</span><span>${escHtml(s.weight)||'-'} &times; ${escHtml(s.reps)||'-'}</span></div>
+        <div class="detail-set-line"><span>${SET_TYPE_LABEL[s.type] || "Set "+(i+1)}</span><span>${escHtml(fmtSet(kind, s))}</span></div>
       `).join("") || `<div class="detail-set-line"><span style="color:var(--muted)">No sets logged</span></div>`;
+      const note = b.note ? `<div class="detail-note">${escHtml(b.note)}</div>` : "";
       return `
         <div class="block">
           <div class="ex-head"><div><div class="ex-name">${escHtml(ex.name)}</div><div class="ex-tag">${escHtml(ex.category)} &middot; ${escHtml(ex.equipment)}</div></div></div>
-          <div class="sets-table">${lines}</div>
+          <div class="sets-table">${lines}</div>${note}
         </div>`;
     }).join("");
     if(g.supersetId) return `<div class="superset-wrap"><div class="superset-label">&#9889; Superset</div>${inner}</div>`;
@@ -1580,17 +1971,24 @@ function renderDetail(){
   const d = new Date(w.finishedAt);
   const dateStr = d.toLocaleDateString(undefined,{weekday:"long", month:"long", day:"numeric", year:"numeric"});
   const durMin = workoutMinutes(w);
+  const vol = workoutVolume(w);
 
   return `
     <div class="appbar">
       <div class="icon-btn" data-action="back-history">&larr;</div>
-      <div class="icon-btn danger" data-action="delete-workout" data-id="${escAttr(w.id)}" title="Delete">&times;</div>
+      <div style="display:flex; align-items:center; gap:8px;">
+        <button class="btn btn-secondary btn-sm" data-action="repeat-workout" data-id="${escAttr(w.id)}">Repeat</button>
+        <button class="btn btn-secondary btn-sm" data-action="start-edit" data-id="${escAttr(w.id)}">Edit</button>
+        <div class="icon-btn danger" data-action="delete-workout" data-id="${escAttr(w.id)}" title="Delete">&times;</div>
+      </div>
     </div>
     <div class="screen">
+      ${w.name ? `<div style="font-size:20px; font-weight:700; margin-bottom:4px;">${escHtml(w.name)}</div>` : ""}
       <div class="section-title" style="margin-top:0;">${dateStr}</div>
       <div style="color:var(--muted); font-size:13px; margin-bottom:16px;">
-        ${w.blocks.length} exercise${w.blocks.length===1?"":"s"}${durMin?` &middot; ${durMin} min`:""}
+        ${w.blocks.length} exercise${w.blocks.length===1?"":"s"}${durMin?` &middot; ${durMin} min`:""}${vol>0?` &middot; ${fmtVolume(vol)}`:""}
       </div>
+      ${w.note ? `<div class="detail-note" style="margin:0 0 14px;">${escHtml(w.note)}</div>` : ""}
       ${buildWorkoutContent(w)}
     </div>
   `;
@@ -1602,6 +2000,7 @@ function renderWorkoutSummary(){
   if(!w){ state.route="start"; return renderStart(); }
   const durMin = workoutMinutes(w);
   const setCount = countLoggedSets(w);
+  const vol = workoutVolume(w);
 
   return `
     <div class="appbar"></div>
@@ -1609,17 +2008,19 @@ function renderWorkoutSummary(){
       <div style="text-align:center; padding:10px 0 24px;">
         <div style="font-size:40px; line-height:1;">&#127881;</div>
         <div style="font-size:22px; font-weight:800; margin-top:10px;">Congratulations!</div>
-        <div style="color:var(--muted); font-size:14px; margin-top:4px;">Workout complete</div>
+        <div style="color:var(--muted); font-size:14px; margin-top:4px;">${w.name ? escHtml(w.name) + " complete" : "Workout complete"}</div>
         <div style="font-size:15px; color:var(--accent); font-weight:700; margin-top:14px;">
-          ${durMin ? "Time: " + durMin + " min" : ""}${durMin ? " &middot; " : ""}${w.blocks.length} exercise${w.blocks.length===1?"":"s"} &middot; ${setCount} set${setCount===1?"":"s"}
+          ${durMin ? "Time: " + durMin + " min" : ""}${durMin ? " &middot; " : ""}${w.blocks.length} exercise${w.blocks.length===1?"":"s"} &middot; ${setCount} set${setCount===1?"":"s"}${vol>0 ? " &middot; " + fmtVolume(vol) : ""}
         </div>
       </div>
       ${state.workoutPRs.length ? `
         <div class="section-title" style="margin-top:0;">New PRs</div>
         ${state.workoutPRs.map(pr=>{
           const ex = findExercise(pr.exerciseId);
-          const label = pr.type==="weight" ? "New Weight PR" : "New Rep PR";
-          const valueStr = pr.type==="weight"
+          const timed = kindOf(pr.exerciseId)==="time";
+          const label = timed ? "New Time PR" : pr.type==="weight" ? "New Weight PR" : "New Rep PR";
+          const valueStr = timed ? `${fmtNum(pr.reps)} s`
+            : pr.type==="weight"
             ? `${fmtNum(pr.weight)} &times; ${fmtNum(pr.reps)}`
             : `${fmtNum(pr.reps)} reps @ ${fmtNum(pr.weight)}`;
           const icon = pr.type==="weight" ? "&#128200;" : "&#128257;";
@@ -1654,7 +2055,6 @@ function renderWorkoutSummary(){
     </div>
   `;
 }
-
 /* ==================== EXERCISE PICKER ==================== */
 function buildPickerRows(){
   const p = state.picker;
@@ -1680,6 +2080,9 @@ function buildPickerRows(){
 
 function buildPickerFooter(){
   const p = state.picker;
+  if(p.swapBlock){
+    return `<div class="sheet-footer"><button class="btn btn-secondary" disabled style="opacity:.5;">Tap an exercise to swap it in</button></div>`;
+  }
   if(p.supersetMode){
     return p.pendingSelection.length>=2
       ? `<div class="sheet-footer"><button class="btn btn-primary" data-action="confirm-superset">Group as Superset (${p.pendingSelection.length})</button></div>`
@@ -1699,7 +2102,7 @@ function renderPicker(){
       <div class="sheet" onclick="event.stopPropagation()">
         <div class="sheet-header">
           <div class="sheet-title-row">
-            <h2>Add Exercise</h2>
+            <h2>${p.swapBlock ? "Swap Exercise" : "Add Exercise"}</h2>
             <div style="display:flex; align-items:center; gap:14px;">
               <button class="btn btn-secondary btn-sm" data-action="open-new-exercise">+ New</button>
               <div class="icon-btn" data-action="close-picker">&times;</div>
@@ -1710,10 +2113,10 @@ function renderPicker(){
             <input id="picker-search" type="text" placeholder="Search exercises..." value="${escAttr(p.search)}" data-action="search-input" autocomplete="off" />
           </div>
           <div class="chip-row">${chips}</div>
-          <div class="superset-toggle ${p.supersetMode?'on':''}" data-action="toggle-superset-mode">
+          ${p.swapBlock ? "" : `<div class="superset-toggle ${p.supersetMode?'on':''}" data-action="toggle-superset-mode">
             <div class="sw"></div>
             <span>Superset mode ${p.supersetMode? '&mdash; tap exercises to group them' : ''}</span>
-          </div>
+          </div>`}
         </div>
         <div class="ex-list" id="picker-ex-list">${buildPickerRows()}</div>
         <div id="picker-footer">${buildPickerFooter()}</div>
@@ -1800,12 +2203,53 @@ function renderNewTemplateModal(){
   `;
 }
 
+/* ==================== PLATE CALCULATOR ==================== */
+const PLATES = {lb:[45,35,25,10,5,2.5], kg:[25,20,15,10,5,2.5,1.25]};
+const BAR = {lb:45, kg:20};
+
+function plateResultHtml(v){
+  const unit = wUnit(), bar = BAR[unit], target = parseFloat(v);
+  if(!isFinite(target) || target<=0) return `<span class="muted">Enter a target weight. Bar: ${bar} ${unit}.</span>`;
+  if(target < bar) return `<span class="muted">That's lighter than the ${bar} ${unit} bar.</span>`;
+  let left = (target-bar)/2;
+  const parts = [];
+  PLATES[unit].forEach(p=>{
+    const n = Math.floor((left+1e-9)/p);
+    if(n>0){ parts.push(n>1 ? p+" \u00d7 "+n : String(p)); left -= n*p; }
+  });
+  const short = left>1e-6 ? ` &middot; closest ${fmtNum(Math.round((target-left*2)*100)/100)} ${unit}` : "";
+  return `<div class="plate-big">${parts.length ? parts.join(" + ") : "Just the bar"}</div>
+          <div class="muted">${parts.length ? "per side &middot; " : ""}${bar} ${unit} bar${short}</div>`;
+}
+
+function renderPlateModal(){
+  const unit = wUnit();
+  return `
+    <div class="confirm-backdrop">
+      <div class="confirm-box" onclick="event.stopPropagation()">
+        <div style="font-size:16px; font-weight:700; margin-bottom:14px;">Plate calculator</div>
+        <div class="form-field">
+          <label>Target weight (${unit})</label>
+          <input id="plate-input" type="text" inputmode="decimal" autocomplete="off" value="${escAttr(state.plateCalc.weight)}" data-action="field-input" data-field="plate" />
+        </div>
+        <div id="plate-result" class="plate-result" aria-live="polite">${plateResultHtml(state.plateCalc.weight)}</div>
+        <div class="confirm-actions">
+          <button class="btn btn-primary" data-action="close-plates">Done</button>
+        </div>
+      </div>
+    </div>
+  `;
+}
 /* ==================== HELPERS ==================== */
 function escHtml(s){ return String(s??"").replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
 function escAttr(s){ return escHtml(s); }
 
-function newSet(prevWeight, prevReps){
-  return {id:uid(), weight: prevWeight??"", reps: prevReps??"", done:false};
+// Timed exercises have no weight, so their weight slot is pinned to "0" (keeps every set "logged" by the usual rule).
+function newSet(prevWeight, prevReps, kind){
+  return {id:uid(), weight: kind==="time" ? "0" : prevWeight??"", reps: prevReps??"", done:false};
+}
+function blockFor(exId, supersetId=null){
+  return {id:uid(), supersetId, exerciseId:exId, sets:[newSet("", "", kindOf(exId))]};
 }
 
 /* ==================== ACTIONS ==================== */
@@ -1822,25 +2266,75 @@ function startWorkoutFromTemplate(idx){
   const t = TEMPLATES[idx];
   state.active = {
     id:uid(), startedAt:new Date().toISOString(), finishedAt:null,
-    blocks: t.exerciseIds.map(exId=>({id:uid(), supersetId:null, exerciseId:exId, sets:[newSet()]}))
+    blocks: t.exerciseIds.map(exId=>blockFor(exId))
   };
   saveActive(state.active);
   state.route="workout";
   render();
 }
 
+// Start a new workout shaped like a finished one: same exercises, supersets and starting weights/reps, nothing ticked.
+function repeatWorkout(id){
+  if(state.active){ state.route="workout"; render(); showToast("Finish or discard your current workout first"); return; }
+  const src = state.workouts.find(w=>w.id===id);
+  if(!src) return;
+  const ssMap = {};
+  state.active = {
+    id:uid(), startedAt:new Date().toISOString(), finishedAt:null,
+    ...(src.name ? {name:src.name} : {}),
+    blocks: src.blocks.map(b=>({
+      id:uid(),
+      supersetId: b.supersetId ? (ssMap[b.supersetId] = ssMap[b.supersetId] || uid()) : null,
+      exerciseId:b.exerciseId,
+      sets: b.sets.map(s=>({id:uid(), weight:s.weight, reps:s.reps, done:false, ...(s.type ? {type:s.type} : {})}))
+    }))
+  };
+  saveActive(state.active);
+  state.route="workout";
+  render();
+  showToast("Workout repeated");
+}
+
+// Editing a finished workout reuses the workout screen: the copy lives in state.active (never persisted
+// as an in-progress workout) until Save replaces the original.
+function startEdit(id){
+  if(state.active){ state.route="workout"; render(); showToast("Finish or discard your current workout first"); return; }
+  const w = state.workouts.find(x=>x.id===id);
+  if(!w) return;
+  state.active = JSON.parse(JSON.stringify(w));
+  state.editId = id;
+  state.route = "workout";
+  render();
+}
+function saveEdit(){
+  const i = state.workouts.findIndex(x=>x.id===state.editId);
+  if(i>=0) state.workouts[i] = state.active;
+  saveWorkouts(state.workouts);
+  state.detailId = state.editId;
+  state.active = null;
+  state.editId = null;
+  state.route = "detail";
+  render();
+  showToast("Workout updated");
+}
+
 function discardWorkout(){
-  showConfirm("Discard this workout? All unsaved sets will be lost.", doDiscardWorkout, {confirmLabel:"Discard", danger:true});
+  const editing = !!state.editId;
+  showConfirm(editing ? "Discard your changes to this workout?" : "Discard this workout? All unsaved sets will be lost.",
+    doDiscardWorkout, {confirmLabel:"Discard", danger:true});
 }
 function doDiscardWorkout(){
+  const editing = state.editId;
   state.active = null;
+  state.editId = null;
   saveActive(null);
   state.restTimerStart = null;
-  state.route="start";
+  if(editing){ state.detailId = editing; state.route = "detail"; } else state.route = "start";
   render();
 }
 
 function finishWorkout(){
+  if(state.editId){ saveEdit(); return; }
   const empty = state.active.blocks.length===0;
   const msg = empty
     ? "No exercises have been added to this workout. Finish anyway?"
@@ -1883,14 +2377,15 @@ function doDeleteWorkout(id){
   render();
 }
 
-function openPicker(){
-  state.picker = {open:true, search:"", category:"All", supersetMode:false, pendingSelection:[]};
+function openPicker(swapBlock=null){
+  state.picker = {open:true, search:"", category:"All", supersetMode:false, swapBlock, pendingSelection:[]};
   render();
   const inp = document.getElementById("picker-search");
   if(inp) inp.focus();
 }
 function closePicker(){
   state.picker.open=false;
+  state.picker.swapBlock=null;
   render();
 }
 
@@ -1909,13 +2404,19 @@ function submitNewExercise(){
   if(!name){ showToast("Enter an exercise name"); nameInp.focus(); return; }
   if(!catSel.value){ showToast("Choose a category"); catSel.focus(); return; }
   if(!equipSel.value){ showToast("Choose an equipment type"); equipSel.focus(); return; }
-  const ex = addCustomExercise(name, catSel.value, equipSel.value);
+  const kindSel = document.getElementById("newex-kind");
+  const ex = addCustomExercise(name, catSel.value, equipSel.value, kindSel ? kindSel.value : "strength");
   state.newExerciseOpen = false;
+
+  if(state.picker.open && state.picker.swapBlock){
+    swapExercise(ex.id);
+    return;
+  }
 
   if(state.picker.open && !state.picker.supersetMode){
     // Mid-workout, normal mode: commit it straight to the workout and bring it
     // into view instead of leaving the user to search for what they just typed.
-    const block = {id:uid(), supersetId:null, exerciseId:ex.id, sets:[newSet()]};
+    const block = blockFor(ex.id);
     state.active.blocks.push(block);
     saveActive(state.active);
     state.picker.open = false;
@@ -2012,7 +2513,7 @@ function confirmAddExercises(){
   const p = state.picker;
   if(p.pendingSelection.length===0) return;
   p.pendingSelection.forEach(exId=>{
-    state.active.blocks.push({id:uid(), supersetId:null, exerciseId:exId, sets:[newSet()]});
+    state.active.blocks.push(blockFor(exId));
   });
   saveActive(state.active);
   showToast(p.pendingSelection.length + (p.pendingSelection.length===1 ? " exercise added" : " exercises added"));
@@ -2034,7 +2535,7 @@ function confirmSuperset(){
   if(p.pendingSelection.length<2) return;
   const supersetId = uid();
   p.pendingSelection.forEach(exId=>{
-    state.active.blocks.push({id:uid(), supersetId, exerciseId:exId, sets:[newSet()]});
+    state.active.blocks.push(blockFor(exId, supersetId));
   });
   saveActive(state.active);
   showToast("Superset added (" + p.pendingSelection.length + " exercises)");
@@ -2052,7 +2553,7 @@ function removeBlock(blockId){
 function addSet(blockId){
   const b = state.active.blocks.find(x=>x.id===blockId);
   const last = b.sets[b.sets.length-1];
-  b.sets.push(newSet(last?last.weight:"", last?last.reps:""));
+  b.sets.push(newSet(last?last.weight:"", last?last.reps:"", kindOf(b.exerciseId)));
   saveActive(state.active);
   render();
 }
@@ -2060,16 +2561,25 @@ function addSet(blockId){
 function deleteSet(blockId, setId){
   const b = state.active.blocks.find(x=>x.id===blockId);
   b.sets = b.sets.filter(s=>s.id!==setId);
-  if(b.sets.length===0) b.sets.push(newSet());
+  if(b.sets.length===0) b.sets.push(newSet("", "", kindOf(b.exerciseId)));
   saveActive(state.active);
   render();
 }
 
-function updateSetField(blockId, setId, field, value){
-  const b = state.active.blocks.find(x=>x.id===blockId);
-  const s = b.sets.find(x=>x.id===setId);
-  s[field] = value;
-  saveActive(state.active);
+// One handler for every text field on the workout screen (set values, RPE, notes, name, plate calculator).
+// It updates state in place and does NOT re-render, so typing never loses focus.
+function onFieldInput(el){
+  const f = el.dataset.field, v = el.value;
+  if(f==="plate"){ state.plateCalc.weight = v; document.getElementById("plate-result").innerHTML = plateResultHtml(v); return; }
+  const w = state.active;
+  if(f==="wname") w.name = v;
+  else if(f==="wnote") w.note = v;
+  else {
+    const b = w.blocks.find(x=>x.id===el.dataset.block);
+    if(f==="bnote") b.note = v;
+    else b.sets.find(x=>x.id===el.dataset.set)[f] = v;   // weight | reps | rpe
+  }
+  saveActive(w);
 }
 
 function toggleDone(blockId, setId){
@@ -2078,6 +2588,47 @@ function toggleDone(blockId, setId){
   s.done = !s.done;
   saveActive(state.active);
   render();
+  if(s.done && state.settings.autoRest && !state.editId) startRestTimer();
+}
+
+// Normal -> Warm-up -> Drop set -> Failure -> Normal.
+function cycleSetType(blockId, setId){
+  const b = state.active.blocks.find(x=>x.id===blockId);
+  const s = b.sets.find(x=>x.id===setId);
+  const order = ["", "W", "D", "F"];
+  const next = order[(order.indexOf(s.type||"")+1) % order.length];
+  if(next) s.type = next; else delete s.type;
+  saveActive(state.active);
+  render();
+}
+
+// Moves a block (or its whole superset) one position up or down.
+function moveBlock(blockId, dir){
+  const groups = groupBlocks(state.active.blocks);
+  const i = groups.findIndex(g=>g.blocks.some(b=>b.id===blockId)), j = i+dir;
+  if(i<0 || j<0 || j>=groups.length) return;
+  [groups[i], groups[j]] = [groups[j], groups[i]];
+  state.active.blocks = groups.flatMap(g=>g.blocks);
+  saveActive(state.active);
+  render();
+}
+
+// Swap keeps the block's sets and just changes which exercise they belong to.
+function swapExercise(exId){
+  const b = state.active.blocks.find(x=>x.id===state.picker.swapBlock);
+  if(b){
+    b.exerciseId = exId;
+    saveActive(state.active);
+    showToast("Swapped to " + findExercise(exId).name);
+  }
+  closePicker();
+}
+
+function openPlates(){
+  state.plateCalc = {weight:""};
+  render();
+  const inp = document.getElementById("plate-input");
+  if(inp) inp.focus();
 }
 
 /* ==================== BACKUP / RESTORE ==================== */
@@ -2100,18 +2651,28 @@ const isStr = v => typeof v==="string";
 // Ids are written into HTML attributes, so only plain id characters are accepted.
 const isId = v => isStr(v) && /^[\w-]+$/.test(v);
 const isNumOrStr = v => typeof v==="number" || isStr(v);
-const validSet = s => isObj(s) && isId(s.id) && isNumOrStr(s.weight) && isNumOrStr(s.reps);
-const validBlock = (b, known) => isObj(b) && isId(b.id) && isStr(b.exerciseId) && known(b.exerciseId) && Array.isArray(b.sets) && b.sets.every(validSet);
-const validWorkout = (w, known, finished) => isObj(w) && isId(w.id) && Array.isArray(w.blocks) && w.blocks.every(b=>validBlock(b, known))
+const optStr = v => v===undefined || (isStr(v) && v.length<=2000);
+const validSet = s => isObj(s) && isId(s.id) && isNumOrStr(s.weight) && isNumOrStr(s.reps)
+  && (s.type===undefined || ["W","D","F"].includes(s.type)) && (s.rpe===undefined || (isNumOrStr(s.rpe) && String(s.rpe).length<=8));
+const validBlock = (b, known) => isObj(b) && isId(b.id) && isStr(b.exerciseId) && known(b.exerciseId) && Array.isArray(b.sets) && b.sets.every(validSet) && optStr(b.note);
+const validWorkout = (w, known, finished) => isObj(w) && isId(w.id) && optStr(w.name) && optStr(w.note) && Array.isArray(w.blocks) && w.blocks.every(b=>validBlock(b, known))
   && (!finished || (isStr(w.finishedAt) && !isNaN(new Date(w.finishedAt))));
 
 const BACKUP_SCHEMAS = {
   [LS_WORKOUTS]: (v, known)=> Array.isArray(v) && v.every(w=>validWorkout(w, known, true)),
   [LS_ACTIVE]: (v, known)=> v===null || validWorkout(v, known, false),
-  [LS_CUSTOM_EX]: v=> Array.isArray(v) && v.every(e=>isObj(e) && isId(e.id) && isStr(e.name) && isStr(e.category) && isStr(e.equipment) && e.custom===true),
+  [LS_CUSTOM_EX]: v=> Array.isArray(v) && v.every(e=>isObj(e) && isId(e.id) && isStr(e.name) && isStr(e.category) && isStr(e.equipment) && e.custom===true
+    && (e.kind===undefined || e.kind==="time" || e.kind==="cardio")),
   [LS_CUSTOM_TEMPLATES]: (v, known)=> Array.isArray(v) && v.every(t=>isObj(t) && isStr(t.name) && Array.isArray(t.exerciseIds) && t.exerciseIds.every(id=>isStr(id) && known(id))),
   [LS_DELETED_BUILTIN]: v=> Array.isArray(v) && v.every(isStr),
-  [LS_AUTOCOMPLETE]: v=> v===0 || v===1
+  [LS_AUTOCOMPLETE]: v=> v===0 || v===1,
+  [LS_SETTINGS]: v=> isObj(v)
+    && (v.unit===undefined || v.unit==="lb" || v.unit==="kg")
+    && (v.restSecs===undefined || (typeof v.restSecs==="number" && v.restSecs>=5 && v.restSecs<=3600))
+    && (v.autoRest===undefined || typeof v.autoRest==="boolean")
+    && (v.rpe===undefined || typeof v.rpe==="boolean"),
+  [LS_BODY]: v=> Array.isArray(v) && v.every(e=>isObj(e) && isId(e.id) && /^\d{4}-\d{2}-\d{2}$/.test(e.date)
+    && BODY_METRICS.includes(e.metric) && typeof e.value==="number" && isFinite(e.value))
 };
 
 // Returns [[key, value], ...] or throws if the text isn't a backup this app wrote.
@@ -2154,18 +2715,43 @@ function downloadFile(file){
   a.click();
   a.remove();
   setTimeout(()=>URL.revokeObjectURL(a.href), 1000);
-  showToast("Backup saved");
+  showToast("File saved");
 }
 
-function exportData(){
-  const name = "rm-fitness-backup-" + new Date().toLocaleDateString("en-CA") + ".json";
-  const file = new File([buildBackupJson()], name, {type:"application/json"});
-  // The share sheet is the reliable way to reach Files/iCloud from an iPhone home-screen app.
+// The share sheet is the reliable way to reach Files/iCloud from an iPhone home-screen app.
+function shareOrDownload(name, text, mime, title){
+  const file = new File([text], name, {type:mime});
   if(navigator.canShare && navigator.canShare({files:[file]})){
-    navigator.share({files:[file], title:"RM Fitness backup"}).catch(e=>{ if(e.name!=="AbortError") downloadFile(file); });
+    navigator.share({files:[file], title}).catch(e=>{ if(e.name!=="AbortError") downloadFile(file); });
   } else {
     downloadFile(file);
   }
+}
+
+function exportData(){
+  shareOrDownload("rm-fitness-backup-" + new Date().toLocaleDateString("en-CA") + ".json", buildBackupJson(), "application/json", "RM Fitness backup");
+}
+
+// Spreadsheet apps run text starting with = + - @ as a formula, so those cells get a leading apostrophe.
+function csvCell(v){
+  let s = String(v ?? "");
+  if(/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+  return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+// One row per set. Weight/Reps hold distance/minutes for cardio and 0/seconds for timed exercises (see Kind).
+function buildCsv(){
+  const rows = [["Date","Workout","Exercise","Kind","Set","Type","Weight","Reps","RPE","Exercise note","Workout note"]];
+  state.workouts.slice().sort((a,b)=> new Date(a.finishedAt) - new Date(b.finishedAt)).forEach(w=>{
+    const date = new Date(w.finishedAt).toLocaleDateString("en-CA");
+    w.blocks.forEach(b=>{
+      const ex = findExercise(b.exerciseId);
+      b.sets.forEach((s,i)=> rows.push([date, w.name||"", ex ? ex.name : "", kindOf(b.exerciseId), i+1, SET_TYPE_LABEL[s.type]||"Normal", s.weight, s.reps, s.rpe??"", b.note||"", w.note||""]));
+    });
+  });
+  return String.fromCharCode(0xFEFF) + rows.map(r=>r.map(csvCell).join(",")).join("\r\n");   // BOM so Excel reads it as UTF-8
+}
+function exportCsv(){
+  shareOrDownload("rm-fitness-workouts-" + new Date().toLocaleDateString("en-CA") + ".csv", buildCsv(), "text/csv", "RM Fitness workouts");
 }
 
 function importData(){
@@ -2210,6 +2796,7 @@ function updateTimerDisplay(){
   el.textContent = fmtClock(secs);
 }
 
+/* ---------- Rest timer: counts down from the Settings default, beeps at zero ---------- */
 let restTimerInterval=null;
 function startRestTimerLoop(){
   stopRestTimerLoop();
@@ -2219,39 +2806,71 @@ function startRestTimerLoop(){
 function stopRestTimerLoop(){
   if(restTimerInterval){ clearInterval(restTimerInterval); restTimerInterval=null; }
 }
+const restRemaining = () => state.restDuration - (Date.now()-state.restTimerStart)/1000;
+
 function updateRestTimerDisplay(){
   const label = document.getElementById("rest-timer-label");
   if(!label || state.restTimerStart==null) return;
-  label.textContent = fmtClock((Date.now()-state.restTimerStart)/1000);
-}
-function toggleRestTimer(){
-  const btn = document.getElementById("rest-timer-btn");
-  if(state.restTimerStart == null){
-    state.restTimerStart = Date.now();
-    if(btn) btn.classList.add("running");
-    startRestTimerLoop();
-  } else {
-    state.restTimerStart = null;
-    if(btn) btn.classList.remove("running");
-    stopRestTimerLoop();
-    const label = document.getElementById("rest-timer-label");
-    if(label) label.textContent = "";
+  const left = restRemaining();
+  if(left <= 0){
+    stopRestTimer();
+    beep();
+    showToast("Rest over");
+    return;
   }
+  label.textContent = fmtClock(Math.ceil(left));
 }
 
+function startRestTimer(){
+  state.restDuration = state.settings.restSecs;
+  state.restTimerStart = Date.now();
+  primeAudio();   // must happen inside the tap, or iOS keeps the audio context muted
+  const btn = document.getElementById("rest-timer-btn");
+  if(btn) btn.classList.add("running");
+  startRestTimerLoop();
+}
+function stopRestTimer(){
+  state.restTimerStart = null;
+  const btn = document.getElementById("rest-timer-btn");
+  if(btn) btn.classList.remove("running");
+  stopRestTimerLoop();
+  const label = document.getElementById("rest-timer-label");
+  if(label) label.textContent = fmtClock(state.settings.restSecs);
+}
+function toggleRestTimer(){
+  if(state.restTimerStart == null) startRestTimer(); else stopRestTimer();
+}
+
+// Three short beeps via Web Audio (no audio files, so nothing extra for the CSP or the cache).
+let audioCtx = null;
+function primeAudio(){
+  try{
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    if(audioCtx.state==="suspended") audioCtx.resume();
+  }catch(e){}
+}
+function beep(){
+  if(navigator.vibrate) navigator.vibrate([200,100,200]);   // Android only; iOS Safari has no vibration API
+  if(!audioCtx) return;
+  try{
+    [0, 0.25, 0.5].forEach(t=>{
+      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.frequency.value = 880; g.gain.value = 0.15;
+      o.connect(g); g.connect(audioCtx.destination);
+      o.start(audioCtx.currentTime + t); o.stop(audioCtx.currentTime + t + 0.15);
+    });
+  }catch(e){}
+}
 /* ==================== EVENT BINDING ==================== */
 function bindEvents(){
   const app = document.getElementById("app");
 
   enhanceA11y(app);
 
-  app.querySelectorAll('input[data-action="set-weight"]').forEach(inp=>{
-    inp.addEventListener("input", ()=> updateSetField(inp.dataset.block, inp.dataset.set, "weight", inp.value));
-    inp.addEventListener("focus", ()=> inp.select());
-  });
-  app.querySelectorAll('input[data-action="set-reps"]').forEach(inp=>{
-    inp.addEventListener("input", ()=> updateSetField(inp.dataset.block, inp.dataset.set, "reps", inp.value));
-    inp.addEventListener("focus", ()=> inp.select());
+  // Every workout-screen text field (set values, RPE, notes, workout name, plate calculator) shares one handler.
+  app.querySelectorAll("[data-field]").forEach(el=>{
+    el.addEventListener("input", ()=> onFieldInput(el));
+    if(el.tagName==="INPUT" && el.dataset.block) el.addEventListener("focus", ()=> el.select());
   });
 
   // Search inputs patch only their results list in place (not a full render()) so the
@@ -2273,6 +2892,14 @@ function bindEvents(){
     });
   }
 
+  const histSearchInp = document.getElementById("history-search");
+  if(histSearchInp){
+    histSearchInp.addEventListener("input", ()=>{
+      state.historySearch = histSearchInp.value;
+      patchList("history-list", buildHistoryRows);
+    });
+  }
+
   const newTplNameInp = document.getElementById("newtpl-name");
   if(newTplNameInp){
     newTplNameInp.addEventListener("input", ()=>{ state.newTemplate.name = newTplNameInp.value; });
@@ -2287,7 +2914,7 @@ function bindEvents(){
 }
 
 // Text inputs carry a data-action only as a marker; they're wired via "input" listeners, not clicks.
-const INPUT_ACTIONS = new Set(["set-weight","set-reps","search-input","exbrowse-search-input","newtpl-search-input"]);
+const INPUT_ACTIONS = new Set(["set-weight","set-reps","field-input","search-input","exbrowse-search-input","newtpl-search-input","history-search-input"]);
 
 // One delegated click handler on #app instead of a listener per element (a long History tab
 // used to attach ~2000 on every render, and patched lists needed re-binding). It runs in the
@@ -2311,7 +2938,7 @@ function initClicks(){
       ev.preventDefault();
       ev.target.click();
     } else if(ev.key==="Escape"){
-      const closers = app.querySelectorAll('[data-action="close-picker"], [data-action="close-new-template"], [data-action="close-new-exercise"], .confirm-actions [data-action="confirm-no"]');
+      const closers = app.querySelectorAll('[data-action="close-picker"], [data-action="close-new-template"], [data-action="close-new-exercise"], [data-action="close-plates"], .confirm-actions [data-action="confirm-no"]');
       if(closers.length) closers[closers.length-1].click();
     }
   });
@@ -2326,7 +2953,7 @@ const ACTION_LABELS = {
   "toggle-rest-timer":"Rest timer", "discard-workout":"Discard workout", "minimize-workout":"Minimize workout"
 };
 function enhanceA11y(root){
-  root.querySelectorAll("[data-action]:not(button):not(input):not(.confirm-backdrop)").forEach(el=>{
+  root.querySelectorAll("[data-action]:not(button):not(input):not(textarea):not(.confirm-backdrop)").forEach(el=>{
     el.setAttribute("role","button");
     el.tabIndex = 0;
     const label = ACTION_LABELS[el.getAttribute("data-action")];
@@ -2368,6 +2995,20 @@ function handleAction(action, el){
     case "view-detail": state.detailId = el.dataset.id; state.route="detail"; render(); break;
     case "back-history": state.route="history"; render(); break;
     case "delete-workout": deleteWorkout(el.dataset.id); break;
+    case "start-edit": startEdit(el.dataset.id); break;
+    case "repeat-workout": repeatWorkout(el.dataset.id); break;
+    case "cycle-set-type": cycleSetType(el.dataset.block, el.dataset.set); break;
+    case "move-block": moveBlock(el.dataset.block, parseInt(el.dataset.dir,10)); break;
+    case "swap-block": openPicker(el.dataset.block); break;
+    case "open-plates": openPlates(); break;
+    case "close-plates": state.plateCalc = null; render(); break;
+    case "ex-chart-metric": state.exChartMetric = el.dataset.key; render(); break;
+    case "open-body": state.route = "body"; render(); break;
+    case "body-metric": if(BODY_METRICS.includes(el.dataset.key)){ state.bodyMetric = el.dataset.key; render(); } break;
+    case "add-body": addBodyEntry(); break;
+    case "delete-body": deleteBodyEntry(el.dataset.id); break;
+    case "set-setting": applySettingChip(el); break;
+    case "export-csv": exportCsv(); break;
     case "export-data": exportData(); break;
     case "import-data": importData(); break;
     case "delete-exercise": confirmDeleteExercise(el.dataset.id); break;
@@ -2398,7 +3039,8 @@ function handleAction(action, el){
       render();
       break;
     case "pick-exercise":
-      if(state.picker.supersetMode) togglePendingSelection(el.dataset.id);
+      if(state.picker.swapBlock) swapExercise(el.dataset.id);
+      else if(state.picker.supersetMode) togglePendingSelection(el.dataset.id);
       else toggleExerciseSelection(el.dataset.id);
       break;
     case "confirm-superset": confirmSuperset(); break;
