@@ -758,14 +758,12 @@ function saveActive(w){
 /* ==================== SETTINGS + BODY METRICS ==================== */
 const LS_SETTINGS = "ironlog_settings_v1";
 const LS_BODY = "ironlog_body_v1";
-const DEFAULT_SETTINGS = {unit:"lb", restSecs:90, autoRest:false, rpe:false};
+const DEFAULT_SETTINGS = {unit:"lb", autoRest:false, rpe:false};
 function loadSettings(){
   let s = {};
   try{ s = JSON.parse(localStorage.getItem(LS_SETTINGS)) || {}; }catch(e){}
-  const secs = Number(s.restSecs);
   return {
     unit: s.unit==="kg" ? "kg" : "lb",
-    restSecs: secs>=5 && secs<=3600 ? secs : DEFAULT_SETTINGS.restSecs,
     autoRest: s.autoRest===true,
     rpe: s.rpe===true
   };
@@ -877,8 +875,7 @@ const state = {
   editId: null,           // id of a finished workout being edited (held in state.active meanwhile)
   plateCalc: null,        // {weight} while the plate calculator is open
   exChartMetric: "e1rm",
-  historySearch: "",
-  restDuration: 90        // seconds the running rest timer counts down from
+  historySearch: ""
 };
 
 function findExercise(id){ return EXERCISES.find(e=>e.id===id); }
@@ -1556,7 +1553,6 @@ function applySettingChip(el){
   let val;
   try{ val = JSON.parse(el.dataset.val); }catch(e){ return; }
   const ok = key==="unit" ? (val==="lb" || val==="kg")
-    : key==="restSecs" ? (typeof val==="number" && val>=5 && val<=3600)
     : (key==="autoRest" || key==="rpe") ? typeof val==="boolean" : false;
   if(ok) setSetting(key, val);
 }
@@ -1566,7 +1562,6 @@ function renderSettings(){
     <div class="section-title">Settings</div>
     <div class="setting-row"><div class="setting-label">Units</div><div class="chip-row">${settingChips("unit", [["lb","lb"],["kg","kg"]])}</div></div>
     <div class="backup-hint">Changes labels only. Saved numbers are not converted.</div>
-    <div class="setting-row"><div class="setting-label">Rest timer</div><div class="chip-row">${settingChips("restSecs", [["45s",45],["60s",60],["90s",90],["2m",120],["3m",180],["5m",300]])}</div></div>
     <div class="setting-row"><div class="setting-label">Start rest timer when a set is checked</div><div class="chip-row">${settingChips("autoRest", [["Off",false],["On",true]])}</div></div>
     <div class="setting-row"><div class="setting-label">Track RPE</div><div class="chip-row">${settingChips("rpe", [["Off",false],["On",true]])}</div></div>`;
 }
@@ -1822,7 +1817,7 @@ const TROPHY_SVG = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" 
 
 function renderRestTimerBtn(){
   const running = state.restTimerStart != null;
-  const label = fmtClock(running ? Math.ceil(restRemaining()) : state.settings.restSecs);
+  const label = fmtClock(running ? (Date.now()-state.restTimerStart)/1000 : 0);
   return `
     <div class="rest-timer-btn ${running?'running':''}" id="rest-timer-btn" data-action="toggle-rest-timer" title="Rest timer">
       ${STOPWATCH_SVG}<span id="rest-timer-label">${label}</span>
@@ -2668,7 +2663,6 @@ const BACKUP_SCHEMAS = {
   [LS_AUTOCOMPLETE]: v=> v===0 || v===1,
   [LS_SETTINGS]: v=> isObj(v)
     && (v.unit===undefined || v.unit==="lb" || v.unit==="kg")
-    && (v.restSecs===undefined || (typeof v.restSecs==="number" && v.restSecs>=5 && v.restSecs<=3600))
     && (v.autoRest===undefined || typeof v.autoRest==="boolean")
     && (v.rpe===undefined || typeof v.rpe==="boolean"),
   [LS_BODY]: v=> Array.isArray(v) && v.every(e=>isObj(e) && isId(e.id) && /^\d{4}-\d{2}-\d{2}$/.test(e.date)
@@ -2796,7 +2790,7 @@ function updateTimerDisplay(){
   el.textContent = fmtClock(secs);
 }
 
-/* ---------- Rest timer: counts down from the Settings default, beeps at zero ---------- */
+/* ---------- Rest timer: counts up from 0:00 until tapped again ---------- */
 let restTimerInterval=null;
 function startRestTimerLoop(){
   stopRestTimerLoop();
@@ -2806,25 +2800,13 @@ function startRestTimerLoop(){
 function stopRestTimerLoop(){
   if(restTimerInterval){ clearInterval(restTimerInterval); restTimerInterval=null; }
 }
-const restRemaining = () => state.restDuration - (Date.now()-state.restTimerStart)/1000;
-
 function updateRestTimerDisplay(){
   const label = document.getElementById("rest-timer-label");
   if(!label || state.restTimerStart==null) return;
-  const left = restRemaining();
-  if(left <= 0){
-    stopRestTimer();
-    beep();
-    showToast("Rest over");
-    return;
-  }
-  label.textContent = fmtClock(Math.ceil(left));
+  label.textContent = fmtClock((Date.now()-state.restTimerStart)/1000);
 }
-
 function startRestTimer(){
-  state.restDuration = state.settings.restSecs;
   state.restTimerStart = Date.now();
-  primeAudio();   // must happen inside the tap, or iOS keeps the audio context muted
   const btn = document.getElementById("rest-timer-btn");
   if(btn) btn.classList.add("running");
   startRestTimerLoop();
@@ -2835,31 +2817,10 @@ function stopRestTimer(){
   if(btn) btn.classList.remove("running");
   stopRestTimerLoop();
   const label = document.getElementById("rest-timer-label");
-  if(label) label.textContent = fmtClock(state.settings.restSecs);
+  if(label) label.textContent = "0:00";
 }
 function toggleRestTimer(){
   if(state.restTimerStart == null) startRestTimer(); else stopRestTimer();
-}
-
-// Three short beeps via Web Audio (no audio files, so nothing extra for the CSP or the cache).
-let audioCtx = null;
-function primeAudio(){
-  try{
-    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
-    if(audioCtx.state==="suspended") audioCtx.resume();
-  }catch(e){}
-}
-function beep(){
-  if(navigator.vibrate) navigator.vibrate([200,100,200]);   // Android only; iOS Safari has no vibration API
-  if(!audioCtx) return;
-  try{
-    [0, 0.25, 0.5].forEach(t=>{
-      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
-      o.frequency.value = 880; g.gain.value = 0.15;
-      o.connect(g); g.connect(audioCtx.destination);
-      o.start(audioCtx.currentTime + t); o.stop(audioCtx.currentTime + t + 0.15);
-    });
-  }catch(e){}
 }
 /* ==================== EVENT BINDING ==================== */
 function bindEvents(){
